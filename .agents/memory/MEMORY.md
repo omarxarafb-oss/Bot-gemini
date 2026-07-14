@@ -1,0 +1,1 @@
+- [APKPure scraping needs cloudscraper](apkpure-scraping.md) — Node fetch/undici and Python curl_cffi/requests get 403'd by Cloudflare; Python cloudscraper (and plain system curl) pass.

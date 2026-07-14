@@ -8,4 +8,9 @@ module.exports = {
 
   // Bot display name shown in some WhatsApp client contexts.
   botName: "MyWhatsAppBot",
+
+  // Max APK/XAPK file size (bytes) the bot will attempt to send.
+  // WhatsApp documents top out around 2GB, but large transfers are slow
+  // and memory-heavy, so we cap well below that by default.
+  maxApkSizeBytes: 500 * 1024 * 1024, // 500 MB
 };

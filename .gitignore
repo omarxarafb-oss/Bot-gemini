@@ -1,4 +1,8 @@
 node_modules/
 session/
+downloads/
 npm-debug.log*
 .env
+.pythonlibs/
+__pycache__/
+*.pyc

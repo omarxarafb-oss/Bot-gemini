@@ -7,7 +7,25 @@ const {
 const { Boom } = require("@hapi/boom");
 const pino = require("pino");
 const readline = require("readline");
+const fs = require("fs");
+const path = require("path");
 const config = require("./config");
+const { searchApk, getDownloadFile, downloadFile } = require("./lib/apkpure");
+
+const DOWNLOAD_DIR = path.join(__dirname, "downloads");
+fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
+
+function formatBytes(bytes) {
+  if (!bytes) return "unknown size";
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex++;
+  }
+  return `${value.toFixed(1)} ${units[unitIndex]}`;
+}
 
 // Silent logger: Baileys stays quiet, we control what gets printed.
 const logger = pino({ level: "silent" });
@@ -83,10 +101,73 @@ async function startBot() {
 
     console.log(`Message from ${from}: ${text}`);
 
-    if (text.trim().toLowerCase() === "!ping") {
+    const query = text.trim();
+    if (!query) return;
+
+    if (query.toLowerCase() === "!ping") {
       await sock.sendMessage(from, { text: "pong" });
+      return;
     }
+
+    // No command needed: any other message is treated as an app search query.
+    await handleApkRequest(sock, from, query);
   });
+}
+
+async function handleApkRequest(sock, from, query) {
+  try {
+    await sock.sendMessage(from, { text: `🔍 Searching APKPure for "${query}"...` });
+
+    const results = await searchApk(query, 1);
+    if (results.length === 0) {
+      await sock.sendMessage(from, { text: `No results found for "${query}".` });
+      return;
+    }
+
+    const app = results[0];
+    const file = await getDownloadFile(app.packageName);
+
+    await sock.sendMessage(from, {
+      text:
+        `📦 *${app.title}*\n` +
+        `Developer: ${app.developer}\n` +
+        `Package: ${app.packageName}\n` +
+        `File: ${file.type} (${formatBytes(file.size)})\n\n` +
+        `Sending the file now...`,
+    });
+
+    if (file.size && file.size > config.maxApkSizeBytes) {
+      await sock.sendMessage(from, {
+        text:
+          `⚠️ This file is ${formatBytes(file.size)}, above the ${formatBytes(config.maxApkSizeBytes)} limit. ` +
+          `Here's the direct download link instead:\n${app.pageUrl}`,
+      });
+      return;
+    }
+
+    const safeName = `${Date.now()}_${file.filename.replace(/[^\w.\-]/g, "_")}`;
+    const localPath = path.join(DOWNLOAD_DIR, safeName);
+
+    try {
+      await downloadFile(file.url, localPath);
+
+      await sock.sendMessage(from, {
+        document: fs.readFileSync(localPath),
+        fileName: file.filename,
+        mimetype:
+          file.type === "XAPK"
+            ? "application/xapk-package-archive"
+            : "application/vnd.android.package-archive",
+      });
+    } finally {
+      fs.rm(localPath, { force: true }, () => {});
+    }
+  } catch (err) {
+    console.log("APK request failed:", err.message || err);
+    await sock.sendMessage(from, {
+      text: `Something went wrong searching/downloading "${query}". Please try again.`,
+    });
+  }
 }
 
 startBot();
