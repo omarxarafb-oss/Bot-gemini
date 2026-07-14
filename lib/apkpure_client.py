@@ -25,9 +25,9 @@ UA = "ApkPure/3.19.29 (Android)"
 
 ENTRY_RE = re.compile(
     r'href="https://apkpure\.com/([a-z0-9-]+)/([\w.]+)"[^>]*>\s*'
-    r'<img[^>]*src="([^"]*)"[^>]*/?>\s*</a>\s*'
-    r'<div class="info">\s*<a[^>]*>\s*<p class="p1">\s*([^<]*?)\s*</p>\s*</a>\s*'
-    r'<p class="p2">([^<]*)</p>',
+    r'.*?<img[^>]*src="([^"]*)"[^>]*/?>\s*'
+    r'.*?<p class="p1">\s*([^<]*?)\s*</p>\s*'
+    r'.*?<p class="p2">([^<]*)</p>',
     re.S,
 )
 
@@ -73,43 +73,54 @@ def cmd_search(query, limit=5):
     print(json.dumps(results))
 
 
+DOWNLOAD_BTN_RE = re.compile(
+    r'<a href="(https://d\.apkpure\.com/b/[^"]+)"[^>]*class="[^"]*download-start-btn[^"]*"'
+)
+
+
 def cmd_fileinfo(package_name):
     session = get_session()
-    last_error = None
-    for file_type in ("APK", "XAPK"):
-        url = f"https://d.apkpure.com/b/{file_type}/{package_name}?version=latest"
-        try:
-            resp = session.head(url, allow_redirects=True, timeout=20)
-            if resp.status_code != 200:
-                last_error = f"HTTP {resp.status_code}"
-                continue
-            disposition = resp.headers.get("content-disposition", "")
-            name_match = re.search(r'filename="([^"]+)"', disposition)
-            size = int(resp.headers.get("content-length", "0") or "0")
-            filename = (
-                unquote(name_match.group(1))
-                if name_match
-                else f"{package_name}.{file_type.lower()}"
-            )
-            # APKPure sometimes serves an XAPK even when an APK was requested
-            # (split-apk-only apps) -- trust the actual filename, not the request.
-            actual_type = "XAPK" if filename.lower().endswith(".xapk") else "APK"
-            print(
-                json.dumps(
-                    {
-                        "url": url,
-                        "resolvedUrl": resp.url,
-                        "type": actual_type,
-                        "filename": filename,
-                        "size": size,
-                    }
-                )
-            )
-            return
-        except Exception as exc:  # noqa: BLE001
-            last_error = str(exc)
 
-    fail(last_error or "no downloadable file found")
+    # "x" is a throwaway slug -- APKPure redirects to the real slug for the
+    # package regardless, so we don't need to know it up front.
+    page_resp = session.get(
+        f"https://apkpure.com/x/{package_name}/download", timeout=20
+    )
+    if page_resp.status_code != 200:
+        fail(f"download page HTTP {page_resp.status_code}")
+
+    btn_match = DOWNLOAD_BTN_RE.search(page_resp.text)
+    if not btn_match:
+        fail("could not find a download link on the app's page")
+
+    # Use exactly the link APKPure's own page offers as the primary
+    # download -- whatever type (APK or XAPK) that happens to be.
+    url = btn_match.group(1)
+    resp = session.head(url, allow_redirects=True, timeout=20)
+    if resp.status_code != 200:
+        fail(f"download HTTP {resp.status_code}")
+
+    disposition = resp.headers.get("content-disposition", "")
+    name_match = re.search(r'filename="([^"]+)"', disposition)
+    size = int(resp.headers.get("content-length", "0") or "0")
+    filename = (
+        unquote(name_match.group(1))
+        if name_match
+        else f"{package_name}.apk"
+    )
+    file_type = "XAPK" if filename.lower().endswith(".xapk") else "APK"
+
+    print(
+        json.dumps(
+            {
+                "url": url,
+                "resolvedUrl": resp.url,
+                "type": file_type,
+                "filename": filename,
+                "size": size,
+            }
+        )
+    )
 
 
 def cmd_download(url, dest_path):
