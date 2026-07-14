@@ -1,1 +1,2 @@
 - [APKPure scraping needs cloudscraper](apkpure-scraping.md) — Node fetch/undici and Python curl_cffi/requests get 403'd by Cloudflare; Python cloudscraper (and plain system curl) pass.
+- [WhatsApp Baileys native-flow buttons](whatsapp-bot-buttons.md) — "buttons don't work" in Baileys usually means using the deprecated buttonsMessage format, not a library problem; use interactiveMessage/nativeFlowMessage instead.

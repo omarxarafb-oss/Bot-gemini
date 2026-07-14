@@ -18,6 +18,7 @@ const groupSettings = require("./lib/groupSettings");
 const antiPrivate = require("./lib/antiPrivate");
 const pendingActions = require("./lib/pendingActions");
 const games = require("./lib/games");
+const buttons = require("./lib/interactiveButtons");
 
 const DOWNLOAD_DIR = path.join(__dirname, "downloads");
 fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
@@ -223,6 +224,27 @@ async function startBot() {
     return true;
   }
 
+  // ---- interactive button helpers (fall back to plain text if the
+  // client/network doesn't render native-flow buttons) ----
+
+  async function sendChoiceList(from, { text, footer, buttonText, rows, fallbackText }) {
+    try {
+      await buttons.sendList(sock, from, { text, footer, buttonText, rows });
+    } catch (err) {
+      console.log("Interactive list failed, falling back to text:", err.message || err);
+      await sock.sendMessage(from, { text: fallbackText });
+    }
+  }
+
+  async function sendQuickReplies(from, { text, footer, choices, fallbackText }) {
+    try {
+      await buttons.sendQuickReplies(sock, from, { text, footer, choices });
+    } catch (err) {
+      console.log("Interactive buttons failed, falling back to text:", err.message || err);
+      await sock.sendMessage(from, { text: fallbackText });
+    }
+  }
+
   // ---- pending "reply with a number" flows ----
 
   async function handlePending(from, query) {
@@ -250,7 +272,19 @@ async function startBot() {
       }
       const started = games.startGame(gameDef.id);
       pendingActions.setPending(from, "game", { id: started.id, state: started.state }, 120000);
-      await sock.sendMessage(from, { text: started.message });
+      if (started.id === "rps") {
+        await sendQuickReplies(from, {
+          text: started.message,
+          choices: [
+            { id: "rock", text: "✊ Rock" },
+            { id: "paper", text: "✋ Paper" },
+            { id: "scissors", text: "✌️ Scissors" },
+          ],
+          fallbackText: started.message,
+        });
+      } else {
+        await sock.sendMessage(from, { text: started.message });
+      }
       return true;
     }
 
@@ -283,9 +317,11 @@ async function startBot() {
     if (!msg.message || msg.key.fromMe) return;
 
     const from = msg.key.remoteJid;
+    const buttonReplyId = buttons.getButtonReplyId(msg.message);
     const text =
       msg.message.conversation ||
       msg.message.extendedTextMessage?.text ||
+      buttonReplyId ||
       "";
 
     if (!text) return;
@@ -314,7 +350,11 @@ async function startBot() {
 
       if (lower === "!games") {
         pendingActions.setPending(from, "gameMenu", {}, 120000);
-        await sock.sendMessage(from, { text: games.menuText() });
+        await sendQuickReplies(from, {
+          text: "🎮 Pick a game:",
+          choices: games.GAMES.map((g, i) => ({ id: String(i + 1), text: g.title })),
+          fallbackText: games.menuText(),
+        });
         return;
       }
 
@@ -346,15 +386,23 @@ async function startBot() {
         return;
       }
 
-      const listText =
-        `📱 Found ${results.length} result${results.length > 1 ? "s" : ""} for "${query}":\n\n` +
-        results
-          .map((app, i) => `${i + 1}. *${app.title}* — ${app.developer}`)
-          .join("\n") +
-        "\n\nReply with a number to download.";
-
       pendingActions.setPending(from, "apkResults", { results }, 120000);
-      await sock.sendMessage(from, { text: listText });
+
+      await sendChoiceList(from, {
+        text: `📱 Found ${results.length} result${results.length > 1 ? "s" : ""} for "${query}". Tap one to download:`,
+        buttonText: "View results",
+        rows: results.map((app, i) => ({
+          id: String(i + 1),
+          title: app.title,
+          description: app.developer,
+        })),
+        fallbackText:
+          `📱 Found ${results.length} result${results.length > 1 ? "s" : ""} for "${query}":\n\n` +
+          results
+            .map((app, i) => `${i + 1}. *${app.title}* — ${app.developer}`)
+            .join("\n") +
+          "\n\nReply with a number to download.",
+      });
     } catch (err) {
       console.log("APK search failed:", err.message || err);
       await sock.sendMessage(from, {

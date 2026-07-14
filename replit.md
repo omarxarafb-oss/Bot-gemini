@@ -21,7 +21,10 @@ Group admins can toggle with `!antilink on/off` and `!antibadwords on/off` (per 
 `config.antiPrivate.mode` controls DM behavior: `"off"` (default) replies normally, `"warn"` sends a warning instead of processing the message, `"block"` warns then blocks the sender after `warnThreshold` DMs. Numbers in `config.ownerNumbers` always bypass this.
 
 ## Games
-Send `!games` (private or group) for a numbered menu (Guess the Number, Rock-Paper-Scissors); reply with a number to play, then follow the prompts. All "menus" in this bot are plain numbered text lists rather than WhatsApp's native button/list messages, since those are deprecated and silently fail to render on many client versions — numbered text works everywhere.
+Send `!games` (private or group) for a tappable menu (Guess the Number, Rock-Paper-Scissors), then follow the prompts.
+
+## Interactive buttons
+`lib/interactiveButtons.js` sends real tappable WhatsApp buttons/lists using Baileys' "native flow" message format (`interactiveMessage` + `nativeFlowMessage`), which is what current WhatsApp clients actually render — the older `buttonsMessage`/`listMessage` types are deprecated and silently fail on modern clients. Used for the APK results list and the games/RPS choices. Every button send has a plain-numbered-text fallback (still works by typing the number) in case a client doesn't render buttons.
 
 ## Running
 The "WhatsApp Bot" workflow runs `node index.js` automatically. On first run (no `session/` folder yet), it prints a pairing code to the console:
